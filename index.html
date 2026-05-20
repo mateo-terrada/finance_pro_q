@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>The Analyst</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: #07070d; min-height: 100vh; }
+    body { font-family: 'IBM Plex Mono', 'Courier New', monospace; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+const Q = [
+  // CLASSIFIER
+  { mode:"classifier",difficulty:"analyst",scenario:"RetailCo sells $200M of merchandise and collects cash immediately.",data:{},question:"How does this transaction appear across the three financial statements?",options:["Revenue on IS; cash inflow under Operating Activities on CFS","Revenue on IS only — no CFS entry for normal operating items","Cash increase on BS only; revenue recognized later","Revenue on IS; cash inflow under Investing Activities on CFS"],correct:0,explanation:"A cash sale hits the IS as Revenue and the CFS under Operating Activities as a cash inflow. The BS reflects higher Cash and higher Retained Earnings. Investing Activities cover asset purchases/sales, not operating receipts." },
+  { mode:"classifier",difficulty:"analyst",scenario:"ManufactureCo pays $30M in employee salaries for the quarter.",data:{},question:"How is this recorded across the statements?",options:["Salaries Expense on IS; cash outflow under Operating Activities on CFS","Asset decrease on BS only","Salaries Expense on IS; cash outflow under Financing Activities on CFS","No IS impact — only a BS liability reduction"],correct:0,explanation:"Paying salaries is an operating cost: IS expense and CFS Operating outflow. The BS shows lower Cash and Retained Earnings. Financing Activities cover debt and equity transactions only." },
+  { mode:"classifier",difficulty:"analyst",scenario:"TechCo purchases new servers for $80M, paying cash upfront.",data:{},question:"Where does this appear?",options:["PP&E +$80M on BS; cash outflow under Investing Activities on CFS","Operating Expense on IS; Operating outflow on CFS","PP&E +$80M on BS; Operating outflow on CFS","No IS impact; Financing outflow on CFS"],correct:0,explanation:"Capex: PP&E on the BS, Investing outflow on the CFS. No immediate IS impact — the cost hits the IS gradually as depreciation over the asset's useful life." },
+  { mode:"classifier",difficulty:"analyst",scenario:"BuilderCo takes out a $100M 5-year term loan.",data:{},question:"How is this recorded on day one?",options:["Cash +$100M on BS; Long-term Debt +$100M; Financing inflow on CFS","Revenue +$100M on IS; Cash +$100M on BS","Cash +$100M on BS; Equity +$100M; Financing inflow on CFS","Debt +$100M on BS only — no CFS entry"],correct:0,explanation:"Borrowing is a Financing Activity. BS: Cash up $100M and Debt up $100M. CFS records the $100M Financing inflow. No IS impact at issuance — interest accrues separately." },
+  { mode:"classifier",difficulty:"analyst",scenario:"EnergyGroup records $40M of depreciation on its oil rigs.",data:{},question:"How does depreciation flow through all three statements?",options:["IS expense -$40M; PP&E -$40M on BS; added back as non-cash item in Operating CF","IS expense -$40M; Cash -$40M; Investing outflow -$40M","PP&E -$40M on BS only; no IS or CFS impact","IS expense -$40M; Cash -$40M; Operating outflow -$40M"],correct:0,explanation:"Depreciation is non-cash: reduces IS profit and PP&E carrying value, but involves no cash payment. Under the indirect CFS it is added back to Net Income in Operating Activities because it reduced profit without consuming cash." },
+  { mode:"classifier",difficulty:"analyst",scenario:"FoodGroup pays $15M in dividends to shareholders.",data:{},question:"Where does this payment appear?",options:["Retained Earnings -$15M on BS; Financing outflow on CFS","Dividend Expense -$15M on IS; Operating outflow on CFS","Retained Earnings -$15M on BS; Operating outflow on CFS","Equity -$15M on BS only; no CFS entry"],correct:0,explanation:"Dividends are a return of capital to shareholders — NOT an IS expense. They reduce Retained Earnings on the BS and appear as a Financing Activity outflow on the CFS." },
+  { mode:"classifier",difficulty:"associate",scenario:"SaasCo receives $60M from a customer as advance payment for a 2-year software subscription.",data:{},question:"How is this recorded at the time of receipt?",options:["Cash +$60M on BS; Deferred Revenue +$60M (liability) on BS; no IS impact yet","Revenue +$60M on IS; Cash +$60M immediately","Cash +$60M on BS; Equity +$60M on BS","Revenue +$30M on IS (first year); Deferred Revenue +$30M on BS"],correct:0,explanation:"Revenue is recognized when earned, not when cash is received. The $60M sits as Deferred Revenue (a liability) until the service is delivered. Over 2 years it reclassifies from liability to IS revenue as the obligation is fulfilled." },
+  { mode:"classifier",difficulty:"associate",scenario:"LogisticsCo has $25M of interest expense that has accrued but not yet been paid in cash.",data:{},question:"How is this recorded?",options:["Interest Expense -$25M on IS; Accrued Interest Payable +$25M on BS; no cash impact yet","Interest Expense -$25M on IS; Cash -$25M; Operating outflow on CFS","No IS impact until paid; Accrued Interest Payable +$25M on BS","Interest Expense -$25M on IS; Long-term Debt +$25M on BS"],correct:0,explanation:"Under accrual accounting, expenses are recorded when incurred regardless of cash timing. The IS shows the cost now; the BS carries the obligation as a current liability. The CFS only reflects a cash outflow when the interest is actually paid." },
+  { mode:"classifier",difficulty:"associate",scenario:"MediaCo grants $18M of stock options to employees as part of their compensation.",data:{},question:"How is stock-based compensation (SBC) recorded?",options:["SBC Expense -$18M on IS; APIC +$18M on BS; added back in CFS as non-cash","No IS impact; Cash -$18M; Equity -$18M on BS","SBC Expense -$18M on IS; Cash -$18M; Operating outflow on CFS","Equity +$18M on BS only; no IS or CFS impact"],correct:0,explanation:"SBC is non-cash: hits the IS (reducing profit) and increases APIC on the equity section of the BS. Like depreciation, it is added back in the OCF section of the CFS because it reduced profit without consuming cash." },
+  { mode:"classifier",difficulty:"associate",scenario:"PackagingCo sells a factory for exactly its book value of $45M.",data:{},question:"How does this flow through the statements?",options:["Cash +$45M on BS; PP&E -$45M; Investing inflow on CFS; no IS gain/loss","Revenue +$45M on IS; Cash +$45M; Operating inflow on CFS","Cash +$45M on BS; PP&E -$45M; Operating inflow on CFS","Gain on Sale +$45M on IS; Cash +$45M; Investing inflow on CFS"],correct:0,explanation:"Selling at book value produces no gain or loss on the IS. The BS swaps PP&E for Cash. The proceeds appear as an Investing Activity inflow — asset disposals always go through Investing regardless of any gain or loss." },
+  { mode:"classifier",difficulty:"associate",scenario:"BrewCo estimates $8M of receivables are uncollectable and recognizes a bad debt provision.",data:{},question:"How is this recorded?",options:["Bad Debt Expense -$8M on IS; Allowance for Doubtful Accounts -$8M on BS; non-cash add-back in OCF","AR -$8M on BS only; no IS impact","Bad Debt Expense -$8M on IS; Cash -$8M; Operating outflow on CFS","Revenue -$8M on IS; AR -$8M on BS"],correct:0,explanation:"Provisioning is non-cash: IS expense and BS reduction via the Allowance contra-asset. Like depreciation and SBC, added back in CFS Operating Activities because it reduced profit without a cash outflow." },
+  { mode:"classifier",difficulty:"director",scenario:"DevCo capitalizes $35M of internal software development costs that meet IFRS/GAAP capitalization criteria.",data:{},question:"How does this differ from immediately expensing the same costs?",options:["Capitalized: no IS hit now, Intangible +$35M on BS, Investing outflow on CFS. Expensed: IS -$35M, Operating outflow on CFS","Both treatments have the same IS and CFS impact; only BS presentation differs","Capitalized: IS -$35M now, Intangible +$35M on BS, no CFS impact","Capitalized: Operating outflow; Expensed: Investing outflow"],correct:0,explanation:"Capitalizing preserves current IS profit and moves the CFS outflow from Operating to Investing — making OCF look stronger. The cost hits the IS gradually as amortization. This is a key area of management judgment and earnings quality risk." },
+  { mode:"classifier",difficulty:"director",scenario:"ShopCo adopts IFRS 16 for a 5-year retail lease with $10M annual payments.",data:{},question:"How does IFRS 16 change the lease's appearance vs. old operating lease treatment?",options:["BS: ROU asset + lease liability appear. IS: depreciation + interest replace single rent line. CFS: split between operating (interest) and financing (principal)","No BS impact; only IS treatment changes from rent to depreciation","BS unchanged; CFS moves payments from Operating to Financing entirely","Full lease liability on BS; all payments as Operating outflow; no IS change"],correct:0,explanation:"IFRS 16 brings leases onto the BS (ROU asset and liability). The IS replaces rent with depreciation (higher EBITDA, lower EBIT) and interest. The CFS splits the payment: interest in Operating, principal repayment in Financing. This inflates EBITDA while increasing reported debt." },
+  { mode:"classifier",difficulty:"director",scenario:"GlobalCo records a $50M deferred tax liability from accelerating depreciation for tax purposes.",data:{},question:"How is this recorded?",options:["DTL +$50M on BS; Deferred Tax Expense +$50M on IS; non-cash adjustment in CFS","Tax Payable +$50M on BS; Tax Expense +$50M; Operating outflow on CFS","DTL +$50M on BS only; no IS impact","Equity -$50M on BS; Tax Expense +$50M on IS"],correct:0,explanation:"A DTL arises when you pay less tax today (accelerated depreciation) but will owe more later. The IS records total tax expense (current + deferred). The deferred component is non-cash and adjusted in CFS Operating Activities." },
+  { mode:"classifier",difficulty:"director",scenario:"MediaGroup records a $120M goodwill impairment after a strategic review.",data:{},question:"How does the impairment flow through the statements?",options:["Impairment Loss -$120M on IS; Goodwill -$120M on BS; non-cash add-back in OCF","Goodwill -$120M on BS only; no IS or CFS impact","Impairment Loss -$120M on IS; Cash -$120M; Operating outflow on CFS","Retained Earnings -$120M on BS directly; no IS impact"],correct:0,explanation:"Goodwill impairment is non-cash: reduces IS profit and writes down the Goodwill asset. Added back in CFS Operating Activities (like depreciation) because it reduced profit without using cash. It does NOT reverse — goodwill cannot be written back up under IFRS or US GAAP." },
+
+  // CALCULATOR
+  { mode:"calculator",difficulty:"analyst",scenario:"FoodCo reports the following for the year.",data:{"Revenue":"$600M","COGS":"$360M","SG&A":"$90M","D&A":"$30M"},question:"What is EBITDA?",options:["$180M","$150M","$120M","$210M"],correct:0,explanation:"EBIT = $600M - $360M - $90M - $30M = $120M. EBITDA = EBIT + D&A = $120M + $30M = $180M." },
+  { mode:"calculator",difficulty:"analyst",scenario:"PortCo has the following income statement.",data:{"Gross Profit":"$160M","SG&A":"$60M","D&A":"$20M","Interest":"$15M","Tax Rate":"30%"},question:"What is Net Income?",options:["$45.5M","$65M","$56M","$38.5M"],correct:0,explanation:"EBIT = $160M - $60M - $20M = $80M. EBT = $80M - $15M = $65M. Net Income = $65M x 70% = $45.5M." },
+  { mode:"calculator",difficulty:"analyst",scenario:"InfraCo reports the following.",data:{"Operating Cash Flow":"$220M","Capital Expenditures":"$75M"},question:"What is Free Cash Flow (FCF)?",options:["$145M","$220M","$295M","$75M"],correct:0,explanation:"FCF = Operating Cash Flow - Capex = $220M - $75M = $145M. FCF represents cash generated after spending required to maintain or expand assets." },
+  { mode:"calculator",difficulty:"analyst",scenario:"RetailGroup has the following balance sheet items.",data:{"Accounts Receivable":"$120M","Inventory":"$80M","Accounts Payable":"$90M","Accrued Liabilities":"$40M"},question:"What is Net Working Capital (NWC)?",options:["$70M","$200M","$130M","$250M"],correct:0,explanation:"NWC = (AR + Inventory) - (AP + Accrued Liabilities) = ($120M + $80M) - ($90M + $40M) = $200M - $130M = $70M." },
+  { mode:"calculator",difficulty:"analyst",scenario:"BeverageCo reports the following for its fiscal year.",data:{"Net Income":"$70M","D&A":"$25M","Increase in AR":"$15M","Decrease in Inventory":"$10M","Increase in AP":"$8M"},question:"What is Operating Cash Flow (indirect method)?",options:["$98M","$88M","$108M","$78M"],correct:0,explanation:"OCF = $70M + $25M - $15M (AR up = cash use) + $10M (Inventory down = source) + $8M (AP up = source) = $98M." },
+  { mode:"calculator",difficulty:"analyst",scenario:"StorageCo: collects from customers in 40 days, holds inventory 50 days, pays suppliers in 35 days.",data:{"DSO":"40 days","DIO":"50 days","DPO":"35 days"},question:"What is the Cash Conversion Cycle (CCC)?",options:["55 days","125 days","15 days","35 days"],correct:0,explanation:"CCC = DSO + DIO - DPO = 40 + 50 - 35 = 55 days. Reducing DSO, reducing DIO, or increasing DPO all shorten the CCC. A negative CCC (Amazon) means customers pay before suppliers — extremely capital-efficient." },
+  { mode:"calculator",difficulty:"analyst",scenario:"FMCGCo: Net Income $120M, Average Equity $600M.",data:{"Net Income":"$120M","Average Equity":"$600M"},question:"What is Return on Equity (ROE)?",options:["20%","5%","200%","12%"],correct:0,explanation:"ROE = Net Income / Average Equity = $120M / $600M = 20%. ROE decomposes via DuPont: Net Margin x Asset Turnover x Equity Multiplier." },
+  { mode:"calculator",difficulty:"associate",scenario:"ConstructCo reports the following.",data:{"EBITDA":"$240M","D&A":"$50M","Interest Expense":"$30M","Tax Rate":"25%"},question:"What is Net Income?",options:["$120M","$160M","$135M","$90M"],correct:0,explanation:"EBIT = $240M - $50M = $190M. EBT = $190M - $30M = $160M. Net Income = $160M x 75% = $120M." },
+  { mode:"calculator",difficulty:"associate",scenario:"LogisCo provides the following data.",data:{"Net Income":"$90M","D&A":"$35M","Increase in AR":"$20M","Increase in Inventory":"$12M","Increase in AP":"$18M","Decrease in Accrued Liabilities":"$5M"},question:"What is Operating Cash Flow?",options:["$106M","$116M","$130M","$96M"],correct:0,explanation:"OCF = $90M + $35M - $20M - $12M + $18M - $5M = $106M. AR and Inventory increases consume cash; AP increase releases it; Accrued Liabilities decrease consumes it." },
+  { mode:"calculator",difficulty:"associate",scenario:"MediaCo provides the following data.",data:{"EBITDA":"$180M","D&A":"$40M","Interest":"$20M","Taxes Paid":"$28M","Capex":"$55M","NWC increase":"$15M"},question:"What is Levered Free Cash Flow?",options:["$62M","$77M","$22M","$92M"],correct:0,explanation:"Net Income = EBITDA - D&A - Interest - Taxes = $92M. Levered FCF = NI + D&A - Capex - NWC change = $92M + $40M - $55M - $15M = $62M." },
+  { mode:"calculator",difficulty:"associate",scenario:"IndustryCo: Net Income $80M, Revenue $1,000M, Total Assets $800M, Equity $400M.",data:{"Net Income":"$80M","Revenue":"$1,000M","Total Assets":"$800M","Equity":"$400M"},question:"Decompose ROE using the 3-factor DuPont formula.",options:["ROE 20%: Net Margin 8% x Asset Turnover 1.25x x Equity Multiplier 2.0x","ROE 20%: all three factors equal 20% separately","ROE 10%: Net Margin x Turnover / leverage","ROE 20%: driven entirely by leverage"],correct:0,explanation:"Net Margin = 8%. Asset Turnover = 1.25x. Equity Multiplier = 2.0x. ROE = 8% x 1.25 x 2.0 = 20%. DuPont reveals the source of returns: margins (luxury brands), turnover (retailers), or leverage (banks)." },
+  { mode:"calculator",difficulty:"associate",scenario:"ValueCreator: NOPAT $60M, Invested Capital $500M, WACC 9%.",data:{"NOPAT":"$60M","Invested Capital":"$500M","WACC":"9%"},question:"What is ROIC and is the company creating or destroying value?",options:["ROIC 12%; creating value — ROIC (12%) > WACC (9%), generating $15M of economic profit annually","ROIC 12%; destroying value — ROIC > WACC means over-investing","ROIC 8.3%; destroying value — ROIC < WACC","ROIC 12%; neutral — value creation requires ROIC = WACC"],correct:0,explanation:"ROIC = NOPAT / Invested Capital = 12%. Since ROIC > WACC, the company creates value. EVA = $500M x (12% - 9%) = $15M/year. Companies earning ROIC consistently above WACC deserve premium valuations." },
+  { mode:"calculator",difficulty:"associate",scenario:"EnergyCo: Revenue $900M, COGS $540M, SG&A $100M, D&A $80M, Stock-Based Comp $20M.",data:{"Revenue":"$900M","COGS":"$540M","SG&A":"$100M","D&A":"$80M","SBC":"$20M"},question:"What is Adjusted EBITDA (adding back SBC)?",options:["$260M","$240M","$200M","$280M"],correct:0,explanation:"EBIT = $900M - $540M - $100M - $80M - $20M = $160M. EBITDA = $160M + $80M = $240M. Adjusted EBITDA adds back non-cash SBC: $240M + $20M = $260M." },
+  { mode:"calculator",difficulty:"director",scenario:"IndustrialCo: EBIT $200M, Tax 30%, D&A $50M, Capex $80M, NWC increase $10M.",data:{"EBIT":"$200M","Tax Rate":"30%","D&A":"$50M","Capex":"$80M","NWC increase":"$10M"},question:"What is Unlevered Free Cash Flow (UFCF)?",options:["$100M","$120M","$80M","$140M"],correct:0,explanation:"UFCF = EBIT x (1-t) + D&A - Capex - DNWC = $200M x 0.70 + $50M - $80M - $10M = $140M + $50M - $80M - $10M = $100M. Used in DCF models discounted at WACC to get Enterprise Value." },
+  { mode:"calculator",difficulty:"director",scenario:"TelecoCo: EBIT $200M, Tax 28%, D&A $70M, Capex $90M, NWC increase $12M, non-cash deferred tax $8M.",data:{"EBIT":"$200M","Tax Rate":"28%","D&A":"$70M","Capex":"$90M","NWC increase":"$12M","Non-cash deferred tax":"$8M"},question:"What is UFCF including the deferred tax adjustment?",options:["$120M","$112M","$128M","$100M"],correct:0,explanation:"NOPAT = $200M x 72% = $144M. UFCF = $144M + $70M - $90M - $12M + $8M = $120M. Deferred tax charges reduce reported taxes without using cash — added back in cash flow builds." },
+  { mode:"calculator",difficulty:"director",scenario:"BankGroup: EBITDA $150M, Net Debt $600M.",data:{"EBITDA":"$150M","Net Debt":"$600M"},question:"What is Net Leverage and what does a 1-turn reduction imply?",options:["4.0x; a 1-turn reduction means $150M of debt repaid (one year of EBITDA)","4.0x; a 1-turn means EBITDA grows — not debt repayment","0.25x — EBITDA/Net Debt","4.0x; a 1-turn means EBITDA must increase by $150M"],correct:0,explanation:"Net Debt/EBITDA = $600M / $150M = 4.0x. A 1-turn = $150M of debt. Reducing from 4.0x to 3.0x implies $150M repaid (or equivalent EBITDA growth). Standard leverage metric in leveraged finance and loan covenants — core vocabulary for any credit or IB analyst." },
+
+  // MAPPER
+  { mode:"mapper",difficulty:"analyst",scenario:"RetailCo's AR increases by $40M year-over-year with no change in revenue.",data:{"Increase in AR":"$40M"},question:"What is the direct impact on Operating Cash Flow?",options:["OCF decreases by $40M — AR increase is a use of cash","OCF increases by $40M — more receivables means more future revenue","No impact on OCF — AR is a balance sheet item","OCF and Net Income both decrease by $40M"],correct:0,explanation:"Under the indirect CFS, an AR increase is subtracted from Net Income: you recognized revenue but have not collected cash. Net Income is unaffected — only cash flow suffers. Slow-paying customers reduce FCF quality even if reported profits look fine." },
+  { mode:"mapper",difficulty:"analyst",scenario:"ManufactureCo pays down $25M of Accounts Payable.",data:{"Decrease in AP":"$25M"},question:"How does this AP reduction flow to the CFS?",options:["OCF decreases by $25M — AP decrease is a use of cash","OCF increases by $25M — paying suppliers reduces future obligations","Financing outflow of $25M","No impact on CFS"],correct:0,explanation:"AP is free financing from suppliers. When AP decreases, you pay out previously 'borrowed' cash — reducing OCF. Stretching payables (increasing AP) is a source of OCF. A key lever for working capital optimization." },
+  { mode:"mapper",difficulty:"analyst",scenario:"HeavyIndustryCo increases annual depreciation by $20M. Tax rate is 30%.",data:{"Additional D&A":"$20M","Tax Rate":"30%"},question:"How does this change flow through all three statements?",options:["IS: NI -$14M (after 30% tax). BS: PP&E -$20M, RE -$14M. CFS: D&A added back, net benefit is just the $6M tax shield","IS: no impact. BS: PP&E -$20M. CFS: -$20M Operating outflow","IS: NI -$20M. BS: PP&E -$20M, RE -$20M. CFS: -$20M","IS: NI -$20M. CFS: no change — depreciation nets to zero"],correct:0,explanation:"Depreciation reduces IS profit (partially offset by the $20M x 30% = $6M tax saving). PP&E erodes on the BS. In CFS, D&A is added back — so the only OCF benefit is the tax shield. More D&A = lower taxes = slightly more cash, despite lower reported earnings." },
+  { mode:"mapper",difficulty:"analyst",scenario:"CargoGroup makes a $150M Capex investment to build a new warehouse.",data:{"Capex":"$150M"},question:"Trace this through all three statements.",options:["IS: no immediate impact. BS: Cash -$150M, PP&E +$150M. CFS: Investing outflow -$150M","IS: Depreciation -$150M immediately. CFS: Operating outflow","IS: no impact. BS: Cash -$150M, PP&E +$150M. CFS: Operating outflow","IS: no impact. BS: Cash -$150M, PP&E +$150M. CFS: Financing outflow"],correct:0,explanation:"Capex: no IS impact at purchase. BS swaps Cash for PP&E. CFS records it under Investing. Depreciation hits IS over time. High-capex businesses can be IS-profitable but cash-flow negative — why FCF matters more than earnings for capital-intensive companies." },
+  { mode:"mapper",difficulty:"analyst",scenario:"ShipCo records a $10M warranty provision at year-end, to be paid in cash 6 months later.",data:{"Provision (Year 1)":"$10M non-cash","Cash Payment (Year 2)":"$10M"},question:"What are the OCF impacts in Year 1 and Year 2?",options:["Year 1: $0 net OCF (IS -$10M, add-back +$10M). Year 2: OCF -$10M (cash paid, IS unaffected)","Year 1: OCF -$10M. Year 2: no impact","Year 1: OCF -$10M. Year 2: OCF +$10M (reversal)","Both years: no OCF impact — warranty is non-cash throughout"],correct:0,explanation:"Year 1: IS records -$10M; OCF adds it back (non-cash). Net OCF = $0. Year 2: Cash paid, Liability unwinds, IS unaffected. OCF Year 2 = -$10M. Total: -$10M across both periods, timing split by the accrual." },
+  { mode:"mapper",difficulty:"analyst",scenario:"GasCo borrows an additional $200M via a new term loan.",data:{"New Term Loan":"$200M"},question:"Trace this through all three statements.",options:["IS: no impact. BS: Cash +$200M, Long-term Debt +$200M. CFS: Financing inflow +$200M","IS: Interest +$200M. BS: Cash +$200M, Debt +$200M. CFS: Operating outflow","IS: no impact. BS: Cash +$200M, Equity +$200M. CFS: Financing inflow +$200M","IS: no impact. BS: Cash +$200M, Debt +$200M. CFS: Investing inflow +$200M"],correct:0,explanation:"Borrowing has no immediate IS impact (interest accrues later). BS: Cash up, Debt up. CFS: Financing inflow. Only when interest is paid/accrued does it hit the IS and OCF." },
+  { mode:"mapper",difficulty:"associate",scenario:"TechCo prepays $18M for a 12-month software license.",data:{"Prepaid Expense increase":"$18M"},question:"What is the OCF impact in the period of payment?",options:["OCF decreases by $18M — prepaid increase is a use of cash (like AR increase)","OCF increases by $18M — expense is deferred, preserving profit","Investing outflow of $18M — it is an asset purchase","No OCF impact — it is a BS reclassification"],correct:0,explanation:"A prepaid is cash paid before IS recognition. Under indirect OCF, a prepaid increase is subtracted from NI — cash left but profit was not reduced yet. Mirrors the AR logic: cash out early, IS recognition later." },
+  { mode:"mapper",difficulty:"associate",scenario:"StreamCo's Deferred Revenue increases by $50M as it collects subscription fees ahead of service delivery.",data:{"Increase in Deferred Revenue":"$50M"},question:"What is the OCF impact?",options:["OCF increases by $50M — cash received not yet on IS, so added to NI in indirect method","OCF decreases by $50M — future obligation reduces cash quality","No OCF impact — it is a liability","OCF increases $50M then exactly reverses when revenue is recognized"],correct:0,explanation:"Deferred Revenue: cash received before IS recognition. Under indirect OCF, the increase is added to NI (opposite of AR). Like AP, it is a source of operating cash. High-growth SaaS companies with strong bookings can have excellent OCF despite IS losses." },
+  { mode:"mapper",difficulty:"associate",scenario:"TechCo buys back $100M of shares at market. Shares: 50M to 45M. Net Income: $100M.",data:{"Buyback":"$100M","Shares before":"50M","Net Income":"$100M"},question:"Trace the buyback through all three statements and the EPS impact.",options:["IS: no impact. BS: Cash -$100M, Equity -$100M. CFS: Financing outflow -$100M. EPS rises from $2.00 to $2.22","IS: Buyback Expense -$100M. BS: Cash -$100M. CFS: Operating outflow","IS: no impact. BS: Cash -$100M, Goodwill -$100M. CFS: Investing outflow","IS: EPS boost recorded as income. BS: Cash -$100M, Equity +$100M"],correct:0,explanation:"Buybacks are not an expense. BS: Cash -$100M; net equity -$100M. CFS: Financing outflow. EPS: $100M / 45M = $2.22 vs. old $2.00 (+11%). Buybacks mechanically boost EPS through share count reduction — critics argue this can prioritize optics over organic investment." },
+  { mode:"mapper",difficulty:"associate",scenario:"PharmaCo records a $60M impairment on an in-process R&D asset.",data:{"Asset Impairment":"$60M"},question:"How does this flow through all three statements?",options:["IS: -$60M pre-tax. BS: Intangible -$60M. CFS: +$60M add-back in OCF (non-cash)","IS: -$60M. BS: Cash -$60M. CFS: Operating outflow -$60M","BS: Intangible -$60M, RE -$60M; no IS or CFS impact","IS: -$60M. BS: Intangible -$60M. CFS: Investing outflow -$60M"],correct:0,explanation:"Impairment is non-cash: IS expense, BS write-down, CFS add-back in OCF. Identical treatment to depreciation. The original cash outflow happened when the asset was purchased (Investing Activity then). Impairments are permanent and do not reverse." },
+  { mode:"mapper",difficulty:"director",scenario:"GlobalCo acquires TargetCo for $400M cash, assuming $50M of Target's debt. Target's identifiable net assets at FV: $300M.",data:{"Cash Paid":"$400M","Debt Assumed":"$50M","Net Assets (FV)":"$300M"},question:"Trace the acquisition through all three statements.",options:["IS: no immediate impact. BS: Goodwill +$150M, assets/liabilities per FV, Cash -$400M, Debt +$50M. CFS: Investing outflow -$400M","IS: Goodwill +$150M. BS: Cash -$400M. CFS: Financing outflow","IS: no impact. BS: Assets +$300M, Cash -$400M, Goodwill +$100M. CFS: Investing -$400M","IS: no impact. BS: Goodwill +$150M. CFS: Operating outflow"],correct:0,explanation:"M&A close: IS unaffected. Goodwill = $400M - ($300M - $50M) = $150M. Cash -$400M (CFS Investing). Assumed debt lands on BS but no CFS entry — it is a non-cash assumption. Post-close, Target's operations consolidate." },
+  { mode:"mapper",difficulty:"director",scenario:"WarrantyCo records a $45M restructuring provision for future redundancies. Tax rate 28%.",data:{"Restructuring Provision":"$45M","Tax Rate":"28%"},question:"What is the full three-statement impact at the time of provisioning?",options:["IS: -$45M pre-tax, NI -$32.4M. BS: Provision Liability +$45M, DTA +$12.6M, RE -$32.4M. CFS: +$45M non-cash add-back in OCF","IS: -$45M. BS: Cash -$45M. CFS: Operating outflow immediately","IS: no impact until cash paid. BS: Provision +$45M only","IS: -$45M. BS: Provision +$45M. CFS: +$45M add-back. No DTA"],correct:0,explanation:"Provision: expense hits IS now, cash paid later. NI falls $45M x 72% = $32.4M. A DTA (+$12.6M) arises because the tax deduction comes later. CFS adds back the provision (non-cash). When cash is paid, the liability unwinds and OCF shows the outflow." },
+
+  // CREDIT
+  { mode:"credit",difficulty:"analyst",scenario:"RabobankCo evaluates a 5-year term loan for ManufactureCo.",data:{"EBIT":"$90M","Interest Expense":"$18M"},question:"What is the Interest Coverage Ratio (ICR) and what does it tell a lender?",options:["5.0x — earns $5 of operating profit per $1 of interest; healthy for investment grade","4.0x — EBIT minus interest, divided by interest","0.2x — debt load is 20% of profits","5.0x — too high; company is under-leveraged"],correct:0,explanation:"ICR = EBIT / Interest = $90M / $18M = 5.0x. Investment-grade credits typically show >4x; sub-3x raises concerns; below 1.5x signals potential distress. One of the most common financial covenants in loan agreements." },
+  { mode:"credit",difficulty:"analyst",scenario:"Credit analyst sizes leverage for BondCo.",data:{"Gross Debt":"$480M","Cash":"$60M","EBITDA":"$100M"},question:"What are Net Debt and Net Leverage?",options:["Net Debt $420M; Net Leverage 4.2x","Net Debt $540M; Leverage 5.4x (cash added to debt)","Net Debt $480M; Leverage 4.8x (gross basis)","Net Debt $420M; Leverage 5.0x"],correct:0,explanation:"Net Debt = $480M - $60M = $420M. Net Leverage = $420M / $100M = 4.2x. Net debt is standard since cash could theoretically repay debt immediately. Lenders use both: net leverage for pricing, gross for covenant setting." },
+  { mode:"credit",difficulty:"analyst",scenario:"Bank assesses short-term liquidity for RetailBorrower.",data:{"Current Assets":"$280M","Inventory":"$120M","Current Liabilities":"$200M"},question:"What are the Current Ratio and Quick Ratio?",options:["Current Ratio 1.4x; Quick Ratio 0.8x","Current Ratio 1.4x; Quick Ratio 1.4x","Current Ratio 0.7x; Quick Ratio 0.4x","Current Ratio 1.4x; Quick Ratio 1.1x"],correct:0,explanation:"Current Ratio = $280M/$200M = 1.4x. Quick Ratio (excludes inventory) = ($280M - $120M)/$200M = 0.8x. Quick Ratio below 1.0x means the company cannot cover short-term liabilities with its most liquid assets — a key lender concern." },
+  { mode:"credit",difficulty:"analyst",scenario:"LendBank ranks creditors of DefaultCo in liquidation.",data:{"Senior Secured Debt":"$200M","Senior Unsecured Bonds":"$150M","Mezzanine Debt":"$50M","Liquidation Value":"$260M"},question:"How are proceeds distributed?",options:["Senior Secured: 100% ($200M). Senior Unsecured: 40% ($60M). Mezz and Equity: 0%","All classes recover pro-rata: ~65%","Senior Secured: 100%. Senior Unsecured: 100%. Mezz: 0%","Senior Secured: 83%. Everyone else: 0%"],correct:0,explanation:"Absolute Priority Rule: Senior Secured gets paid first ($200M). Remaining $60M to Senior Unsecured ($60M/$150M = 40% recovery). Mezz and Equity get nothing. This is why senior secured debt prices tightly (high recovery) while mezzanine carries a premium spread." },
+  { mode:"credit",difficulty:"analyst",scenario:"Credit analyst reviews PaperCo's liquidity: DSO 45, DIO 60, DPO 30 days.",data:{"DSO":"45 days","DIO":"60 days","DPO":"30 days"},question:"What is the Cash Conversion Cycle and what does it imply for working capital financing?",options:["75 days — company must fund 75 days of operations before collecting cash","135 days — sum of all three metrics","15 days — DPO minus DSO","75 days — a shorter CCC always means financial distress"],correct:0,explanation:"CCC = 45 + 60 - 30 = 75 days. The company must fund 75 days of operations from its own resources or a revolver before cash comes in. A lender sizes the revolving credit facility to cover peak CCC needs." },
+  { mode:"credit",difficulty:"analyst",scenario:"A junior analyst learns the basics of credit facilities.",data:{},question:"What is the difference between a Revolving Credit Facility (RCF) and a Term Loan?",options:["RCF: flexible draw-and-repay for working capital. Term Loan: drawn once, amortizes or bullets at maturity","RCF: long-term fixed debt. Term Loan: short-term flexible facility","Both are interchangeable — only the interest rate differs","RCF: always secured. Term Loan: always unsecured"],correct:0,explanation:"An RCF is like a corporate credit card — draw, repay, redraw up to a limit. Charged a commitment fee on undrawn amounts. A Term Loan is drawn at closing and repaid on a fixed schedule. Most leveraged structures include both: TL for the permanent debt stack, RCF for liquidity." },
+  { mode:"credit",difficulty:"analyst",scenario:"LBO target has EBITDA $80M, Total Debt $480M.",data:{"EBITDA":"$80M","Total Debt":"$480M"},question:"Gross leverage is 6.0x. What does this signal in a lending context?",options:["Highly leveraged — typical of a sponsor-backed LBO; vulnerable to EBITDA decline, tight covenant headroom","Conservative — well within investment grade norms of 4-5x","Acceptable for any borrower with stable cash flows","6.0x is the regulatory maximum; above this no lending is permitted"],correct:0,explanation:"6.0x is high-yield/leveraged territory. Investment grade borrowers typically operate at 1-3x. At 6x, a 17% EBITDA decline pushes leverage to 7.0x — potentially triggering covenants. Hence the higher spread and more restrictive covenant package vs. investment-grade loans." },
+  { mode:"credit",difficulty:"associate",scenario:"Real estate lender underwrites a commercial mortgage for OfficeCo.",data:{"Net Operating Income":"$8.5M","Annual Debt Service":"$6.0M"},question:"What is the DSCR and what does it imply for lendability?",options:["1.42x — above the typical 1.25x minimum; sufficient cash flow to service debt with buffer","0.71x — below 1.0x; property cannot service its debt","1.42x — below the 2.0x minimum; loan would be declined","14.2% — the yield on debt service"],correct:0,explanation:"DSCR = NOI / Debt Service = $8.5M / $6.0M = 1.42x. For CRE, 1.25x is typically the minimum threshold. At 1.42x, the property covers debt with a 42% buffer before breach. DSCR below 1.0x means the asset cannot service its own debt from operations." },
+  { mode:"credit",difficulty:"associate",scenario:"ABL Bank calculates the borrowing base for DistributorCo.",data:{"Eligible AR":"$80M","AR Advance Rate":"85%","Eligible Inventory":"$50M","Inventory Advance Rate":"50%"},question:"What is the maximum draw on the revolving credit?",options:["$93M — advance-rate-adjusted AR plus inventory","$130M — full face value","$68M — AR only at 85%","$43M — inventory only at 50%"],correct:0,explanation:"Borrowing Base = ($80M x 85%) + ($50M x 50%) = $68M + $25M = $93M. Advance rates reflect collection risk and liquidation haircuts. AR is higher quality; inventory is harder to liquidate. This self-liquidating mechanism protects the lender." },
+  { mode:"credit",difficulty:"associate",scenario:"LeveragedCo: Net Debt $400M, EBITDA $100M, covenant Net Debt/EBITDA <= 4.5x.",data:{"Net Debt":"$400M","EBITDA":"$100M","Covenant":"<= 4.5x"},question:"By how much can EBITDA fall before the covenant breaches?",options:["EBITDA can fall to $88.9M (-11.1%) before breaching 4.5x","EBITDA can fall 20% — the covenant has a 20% buffer","No breach risk since current 4.0x is below 4.5x","EBITDA must grow to $450M to ensure no breach"],correct:0,explanation:"Current leverage = 4.0x. Breach: $400M / EBITDA = 4.5x, so EBITDA = $88.9M. Buffer = $11.1M (11.1%). In a recession, a >11% EBITDA drop triggers the covenant — giving lenders leverage to renegotiate terms or impose fees." },
+  { mode:"credit",difficulty:"associate",scenario:"PE acquisition of TargetCo: EBITDA $60M, purchase price $360M (6.0x), market leverage tolerance 5.0x.",data:{"EBITDA":"$60M","Purchase Price":"$360M","Market leverage":"5.0x"},question:"How much debt can be raised, and what equity check is required?",options:["Debt $300M; Equity $60M (16.7% of deal)","Debt $360M; Equity $0","Debt $300M; Equity $300M (50/50)","Debt $240M (4.0x); Equity $120M"],correct:0,explanation:"Max debt = $60M x 5.0x = $300M. Equity = $360M - $300M = $60M (16.7% of deal). This is the 'sponsor equity check.' Entry leverage = 5.0x. IRR depends on EBITDA growth, debt paydown, and exit multiple." },
+  { mode:"credit",difficulty:"associate",scenario:"CyclicalMfg: Peak EBITDA $120M, Trough EBITDA $60M, Gross Debt $360M.",data:{"Peak EBITDA":"$120M","Trough EBITDA":"$60M","Gross Debt":"$360M"},question:"Which EBITDA should a lender use for covenant setting?",options:["Trough EBITDA — $360M/$60M = 6.0x — captures the worst case","Current EBITDA — most accurate estimate","Average EBITDA ($90M) — 4.0x — for consistency","Peak EBITDA — $360M/$120M = 3.0x — for maximum headroom"],correct:0,explanation:"For cyclical credits, prudent lenders underwrite to trough or mid-cycle EBITDA. Using trough ($60M), leverage is 6.0x — a stress case the company can plausibly reach. Setting covenants at peak EBITDA gives false comfort." },
+  { mode:"credit",difficulty:"associate",scenario:"SeniorDebt Bank (first-lien $200M @ 6%) and MezzFund (second-lien $100M @ 11%) lend to CapStructureCo. EBITDA $50M, Capex $10M.",data:{"First Lien":"$200M @ 6%","Second Lien":"$100M @ 11%","EBITDA":"$50M","Capex":"$10M"},question:"Can the company service all debt on a cash basis?",options:["Total interest $23M; cash available (EBITDA - Capex) $40M; coverage ~1.7x — adequate","Total interest $33M; coverage 1.2x — borderline","Total interest $23M; coverage is insufficient","Only first-lien interest counts for coverage"],correct:0,explanation:"Interest: First Lien = $200M x 6% = $12M. Second Lien = $100M x 11% = $11M. Total = $23M. Cash available = $50M - $10M = $40M. Coverage = 40/23 = 1.7x. Adequate, though adding taxes and WC needs would reduce this. Lenders typically want >1.25x Fixed Charge Coverage Ratio." },
+  { mode:"credit",difficulty:"director",scenario:"PIKCo issues $100M of PIK notes at 12% for 3 years.",data:{"Principal":"$100M","PIK Rate":"12%","Term":"3 years"},question:"What is the outstanding balance at maturity and why do sponsors use PIK debt?",options:["$140.5M (compounded); sponsors preserve operating cash flow while still delivering investor return","$136M ($100M + 3 x $12M simple interest)","$100M — PIK means no interest accrues","$140.5M; PIK is only used in investment-grade structures"],correct:0,explanation:"PIK compounds: Year 1: $112M. Year 2: $125.4M. Year 3: $140.5M. No cash leaves the business until maturity — ideal when preserving cash for growth. Sponsors use PIK in LBOs to maximize equity returns by avoiding early cash outflows. Risk: the debt burden grows exponentially." },
+  { mode:"credit",difficulty:"director",scenario:"RestructuringCo in default: First Lien $150M, Second Lien $100M, Unsecured $75M. EV: $180M.",data:{"Enterprise Value":"$180M","First Lien":"$150M","Second Lien":"$100M","Unsecured":"$75M"},question:"What are recovery rates and which class controls the restructuring?",options:["First Lien: 100%. Second Lien: 30% ($30M). Unsecured: 0%. Second Lien is the 'fulcrum security'","All classes recover pro-rata: ~55%","First Lien: 100%. Second Lien: 100%. Unsecured: 0%","First Lien: 83%. Everyone else: 0%"],correct:0,explanation:"$150M to First Lien (full recovery). Remaining $30M to Second Lien ($30M/$100M = 30%). Unsecured: $0. The 'fulcrum security' (partial recovery class = Second Lien) drives restructuring negotiations — they are the last class with any economic interest and can choose between cash, new debt, or reorganized equity." },
+  { mode:"credit",difficulty:"director",scenario:"A leveraged buyout uses Cov-Lite term loans rather than traditional maintenance covenant loans.",data:{},question:"What is the practical difference between maintenance and incurrence covenants?",options:["Maintenance: tested quarterly regardless of borrower actions (e.g. leverage must stay <=5x). Incurrence: only triggered when borrower takes a specific action (e.g. raising new debt). Cov-lite = incurrence only = more flexibility","Cov-lite has no covenants at all","Maintenance covenants are set at origination; incurrence covenants are negotiated at each draw","Cov-lite is investment-grade only; leveraged loans always have maintenance covenants"],correct:0,explanation:"Maintenance covenants are 'trip wires' — they give lenders early warning even if the borrower hasn't done anything wrong. Incurrence covenants only bite if the borrower takes a specific action. Post-2010, cov-lite became the leveraged loan market standard, shifting negotiating power toward PE sponsors." },
+  { mode:"credit",difficulty:"director",scenario:"IssueCo defaults on a $200M high-yield bond. LoanAgent's $400M TLB contains a cross-default clause.",data:{},question:"What does the cross-default clause trigger?",options:["Cross-default accelerates the TLB (or gives the right to accelerate) even though TLB payments are current","Cross-default only applies if bond and loan are with the same lender","Cross-default lets lenders increase the interest rate to default rates","Cross-default only triggers if the defaulted debt is senior"],correct:0,explanation:"A cross-default clause says: default on any other material debt = default under this agreement too. It prevents borrowers from staying current on senior debt while letting junior debt default. Lenders can then accelerate repayment or waive in exchange for amendments/fees." },
+  { mode:"credit",difficulty:"director",scenario:"MaturityWallCo has a $500M TLB maturing in 12 months. An amend-and-extend is proposed: +3 years at SOFR+325bps vs. current SOFR+250bps.",data:{"Current TLB":"$500M SOFR+250bps matures in 12 months","Proposed":"3-year extension at SOFR+325bps"},question:"Why would borrower and lender both agree, and what are the key risks?",options:["Borrower avoids near-term refinancing risk; lenders get +75bps and maintain a performing loan. Risk: extending into a weaker credit may increase losses if conditions deteriorate","Amend-and-extend is purely beneficial — no downside for either party","Lenders prefer it because they receive principal repayment immediately","Borrowers always prefer it because it permanently reduces debt"],correct:0,explanation:"The borrower gets runway; the lender gets higher spread on a still-performing loan. Risk: lenders are now exposed 3+ more years to a credit that could not refinance in the market — a potential signal of underlying weakness. If conditions worsen, this may just delay an inevitable restructuring: the classic 'extend and pretend' dynamic." },
+
+  // VALUATION
+  { mode:"valuation",difficulty:"analyst",scenario:"TechCo has a market cap of $800M, gross debt of $200M, and cash of $50M.",data:{"Market Cap":"$800M","Gross Debt":"$200M","Cash":"$50M"},question:"What is Enterprise Value (EV)?",options:["$950M — EV = Market Cap + Net Debt = $800M + $150M","$1,000M — EV = Market Cap + Gross Debt","$750M — EV = Market Cap - Net Debt","$800M — EV equals Market Cap when there is no minority interest"],correct:0,explanation:"EV = Market Cap + Net Debt = $800M + ($200M - $50M) = $950M. EV represents what it costs to acquire the entire business (equity + net debt). It is capital-structure-neutral — useful for comparing companies with different leverage. Bridge: Equity Value = EV - Net Debt." },
+  { mode:"valuation",difficulty:"analyst",scenario:"AnalystCo derives an EV from comparable multiples.",data:{"EV":"$600M","Total Debt":"$180M","Cash":"$30M","Minority Interest":"$20M"},question:"What is the implied Equity Value?",options:["$430M — EV - Debt + Cash - Minority Interest","$450M — EV - Net Debt only","$600M — EV equals Equity Value for private companies","$410M — EV - Gross Debt + Cash"],correct:0,explanation:"Equity Value = EV - Net Debt - Minority Interest = $600M - ($180M - $30M) - $20M = $430M. Minority interest is subtracted because EV includes 100% of the consolidated entity, but equity holders do not own the minority-owned subsidiaries." },
+  { mode:"valuation",difficulty:"analyst",scenario:"A listed company trades at $45/share with LTM EPS of $3.00.",data:{"Share Price":"$45","EPS (LTM)":"$3.00"},question:"What is the P/E ratio and what does it represent?",options:["15x — investors pay $15 per $1 of earnings; reflects growth expectations and risk","15% — the earnings yield","0.07x — EPS divided by price","15x — a higher P/E always means the stock is overvalued"],correct:0,explanation:"P/E = $45 / $3.00 = 15x. It tells you how much investors pay per dollar of earnings. A 15x P/E for a cyclical industrial is expensive; for a fast-growing SaaS company it may be cheap. Always compare to peers, historical averages, and the risk-free rate." },
+  { mode:"valuation",difficulty:"analyst",scenario:"ConsumerCo has an EV of $1.2B and EBITDA of $150M.",data:{"Enterprise Value":"$1,200M","EBITDA":"$150M"},question:"What is the EV/EBITDA multiple and why is it preferred over P/E?",options:["8.0x; EV/EBITDA is capital structure-neutral and pre-tax — better for comparing companies with different leverage or tax rates","8.0x; P/E is superior because it reflects actual shareholder returns","0.125x — EBITDA/EV represents the yield","8.0x; EV/EBITDA and P/E always give the same relative ranking"],correct:0,explanation:"EV/EBITDA = $1,200M / $150M = 8.0x. Preferred because: (1) EV is capital-structure neutral, (2) EBITDA excludes interest and tax — apples-to-apples across jurisdictions, (3) EBITDA adds back D&A — useful for capital-intensive businesses with varying depreciation policies." },
+  { mode:"valuation",difficulty:"analyst",scenario:"An M&A analyst must choose between valuation methodologies.",data:{},question:"In a typical IB valuation, what are the three core methodologies?",options:["DCF (intrinsic value), Comparable Companies (market value), Precedent Transactions (control value) — typically DCF ~= Comps < Precedents due to control premium","DCF, LBO, and Book Value — the three always give the same result","P/E, EV/EBITDA, and EV/Sales — three multiples applied to the same base","DCF, DDM, and Net Asset Value — DCF is always highest"],correct:0,explanation:"The 'three pillars': DCF (discounted future FCFs), Comparable Companies (what the public market pays today), and Precedent Transactions (what acquirers paid historically — includes a control premium of typically 20-40%). The football field shows ranges across all three." },
+  { mode:"valuation",difficulty:"analyst",scenario:"RetailGroup (EV $4.2B, NTM EBITDA $420M) vs. sector peers at 9.0x NTM EV/EBITDA.",data:{"RetailGroup EV":"$4.2B","RetailGroup EBITDA (NTM)":"$420M","Sector median":"9.0x"},question:"What does RetailGroup's relative valuation imply?",options:["RetailGroup trades at 10.0x — an 11% premium to peers; may reflect higher quality or overvaluation","RetailGroup trades at 10.0x — a discount suggesting a buying opportunity","RetailGroup trades in line with peers at 9.0x","Cannot determine without knowing the P/E multiple"],correct:0,explanation:"RetailGroup EV/EBITDA = $4.2B / $0.42B = 10.0x. Sector average 9.0x, so 11% premium. A sell-side analyst would compare relative ROIC, margin trajectory, growth, and capital allocation to determine if the premium is warranted." },
+  { mode:"valuation",difficulty:"analyst",scenario:"An equity research analyst explains DCF to an intern.",data:{},question:"What does a Discounted Cash Flow (DCF) valuation fundamentally measure?",options:["The present value of all future free cash flows, discounted at the company's cost of capital (WACC)","The sum of all future revenues divided by the current share price","The net asset value of all balance sheet items at market prices","The present value of all future EBITDA, discounted at the risk-free rate"],correct:0,explanation:"A DCF says: a company is worth the present value of all the cash it will ever generate. Project FCFs for 5-10 years, add a Terminal Value (capturing all cash flows beyond the projection), and discount both at the WACC. Sensitive to assumptions — a 1% WACC change can swing value by 15-25%." },
+  { mode:"valuation",difficulty:"associate",scenario:"DCF model requires a discount rate for MidCo.",data:{"Equity weight":"60%","Debt weight":"40%","Cost of Equity":"10%","Pre-tax Cost of Debt":"6%","Tax Rate":"30%"},question:"What is the WACC?",options:["7.68% — (60% x 10%) + (40% x 6% x 70%)","8.0% — simple weighted average without tax shield","7.0% — arithmetic average of Ke and Kd","10.0% — only cost of equity matters for a levered company"],correct:0,explanation:"WACC = (E/V x Ke) + (D/V x Kd x (1-t)) = (0.60 x 10%) + (0.40 x 6% x 0.70) = 6.0% + 1.68% = 7.68%. The debt tax shield reduces after-tax cost of debt. WACC = blended minimum return required by all capital providers." },
+  { mode:"valuation",difficulty:"associate",scenario:"DCF model has terminal-year FCF $60M, WACC 8%, long-term growth 2%.",data:{"Terminal Year FCF":"$60M","WACC":"8.0%","Long-term Growth":"2.0%"},question:"What is the Terminal Value using the Gordon Growth Model?",options:["$1,020M — TV = FCF x (1+g) / (WACC - g)","$750M — TV = FCF / WACC","$3,000M — TV = FCF / g","$1,000M — TV = FCF / (WACC - g) without growth"],correct:0,explanation:"TV = $60M x 1.02 / (0.08 - 0.02) = $61.2M / 0.06 = $1,020M. Terminal value typically represents 60-80% of total DCF value — making WACC and growth assumptions the most sensitive inputs. A 50bps change in WACC can move TV by 10-15%." },
+  { mode:"valuation",difficulty:"associate",scenario:"AcquirerCo (P/E 18x, NI $200M, 100M shares, price $36) acquires TargetCo for $300M issuing new shares at $36. Target adds $20M NI.",data:{"Acquirer NI":"$200M","Acquirer Shares":"100M","Price":"$36","Acquisition Price":"$300M","Target NI Added":"$20M"},question:"Is the deal accretive or dilutive to EPS?",options:["Accretive — EPS rises from $2.00 to ~$2.03; acquirer's higher P/E makes the deal value-creating","Dilutive — EPS falls because new shares are issued","Neutral — no synergies means flat EPS","Accretive only if Target grows faster than Acquirer"],correct:0,explanation:"New shares = $300M / $36 = 8.33M. New total = 108.33M. New NI = $220M. New EPS = $2.03 vs. old $2.00. Accretive because the acquirer's earnings yield = 1/18x = 5.6%, while the target's implied earnings yield = $20M/$300M = 6.7% — higher yield than the cost of equity issued." },
+  { mode:"valuation",difficulty:"associate",scenario:"PE firm buys PortfolioCo at 6x EBITDA ($50M = $300M EV), $180M debt / $120M equity. After 5 years: EBITDA $70M, exit 7x, debt paid to $80M.",data:{"Entry EV":"$300M","Entry Debt":"$180M","Entry Equity":"$120M","Exit EBITDA":"$70M","Exit Multiple":"7.0x","Exit Debt":"$80M"},question:"What is the Money-on-Money (MoM) return and approximate IRR?",options:["MoM 3.4x; IRR ~28%","MoM 1.6x; IRR ~10%","MoM 4.1x; IRR ~32%","MoM 2.8x; IRR ~36%"],correct:0,explanation:"Exit EV = $70M x 7x = $490M. Equity proceeds = $490M - $80M = $410M. MoM = $410M / $120M = 3.4x. IRR: 3.4^(1/5) - 1 = ~28%. EBITDA growth (+40%) and multiple expansion (+1 turn) both contributed; debt paydown amplified equity returns." },
+  { mode:"valuation",difficulty:"associate",scenario:"IndustrialCo: NTM EBITDA $200M, Net Debt $300M, 100M shares. Sector median EV/EBITDA: 9.5x.",data:{"EBITDA (NTM)":"$200M","Peer median EV/EBITDA":"9.5x","Net Debt":"$300M","Shares":"100M"},question:"What is the implied share price from comparable companies?",options:["$16.00 — EV $1,900M minus Net Debt $300M = Equity $1,600M / 100M shares","$19.00 — EV / shares directly","$13.00 — EBITDA / shares","$16.50 — also deduct EBITDA from equity value"],correct:0,explanation:"Implied EV = $200M x 9.5x = $1,900M. Equity Value = $1,900M - $300M = $1,600M. Share Price = $1,600M / 100M = $16.00. In practice, analysts use a range (P25 to P75 of peer multiples) to show a valuation range, not just the median." },
+  { mode:"valuation",difficulty:"associate",scenario:"SectorCo (EV/EBITDA 12x, EBITDA growth 5%/yr) vs. FastGrowCo (EV/EBITDA 18x, growth 20%/yr).",data:{"SectorCo EV/EBITDA":"12x","SectorCo growth":"5%","FastGrowCo EV/EBITDA":"18x","FastGrowCo growth":"20%"},question:"Using growth-adjusted multiple logic, which company appears cheaper?",options:["FastGrowCo: 18x/20 = 0.9x per % growth vs. SectorCo 12x/5 = 2.4x — FastGrowCo is significantly cheaper","SectorCo is always cheaper — lower absolute multiple","FastGrowCo is always more expensive — higher multiple = higher quality","Cannot compare multiples to growth rates directly"],correct:0,explanation:"EV/EBITDA-to-growth: SectorCo = 12/5 = 2.4x per percentage point. FastGrowCo = 18/20 = 0.9x. FastGrowCo is significantly cheaper on a growth-adjusted basis despite the higher headline multiple. This mirrors the PEG ratio logic." },
+  { mode:"valuation",difficulty:"director",scenario:"DCF for LeveredCo. Risk-free rate 3.5%, ERP 5.5%, Levered Beta 1.4.",data:{"Risk-free Rate":"3.5%","Equity Risk Premium":"5.5%","Levered Beta":"1.4"},question:"What is the Cost of Equity (CAPM) and what does Beta represent?",options:["Ke = 11.2%; Beta measures systematic (market) risk — Beta 1.4 means stock moves 1.4x the market","Ke = 9.0%; Beta represents total company risk including diversifiable risk","Ke = 7.7%; calculated as Rf x Beta + ERP","Ke = 11.2%; a higher Beta always means a worse company"],correct:0,explanation:"CAPM: Ke = Rf + Beta x ERP = 3.5% + 1.4 x 5.5% = 11.2%. Beta measures sensitivity to market movements (systematic risk only). Beta 1.4: if the market rises 10%, the stock is expected to rise 14%. High leverage increases Beta by amplifying equity volatility." },
+  { mode:"valuation",difficulty:"director",scenario:"M&A banker unleverages a comp's beta for a target with a different capital structure. Comp Levered Beta 1.5, Comp D/E 0.8x, Tax Rate 30%, Target D/E 0.4x.",data:{"Comp Levered Beta":"1.5","Comp D/E":"0.8x","Tax Rate":"30%","Target D/E":"0.4x"},question:"What is the unlevered beta of the comp, and the relevered beta for the target?",options:["Unlevered beta 0.96; Relevered beta for target 1.23","Unlevered beta 1.5; Relevered beta 1.5 (unchanged)","Unlevered beta 0.96; Relevered beta 0.85","Unlevered beta 1.20; Relevered beta 1.34"],correct:0,explanation:"Hamada: BetaU = BetaL / [1 + (1-t) x D/E] = 1.5 / [1 + 0.70 x 0.8] = 1.5/1.56 = 0.96. Relever at target's D/E: BetaL_target = 0.96 x [1 + 0.70 x 0.4] = 0.96 x 1.28 = 1.23. This strips out the comp's capital structure to isolate pure business risk, then re-applies the target's leverage." },
+  { mode:"valuation",difficulty:"director",scenario:"Conglomerate with three divisions: Software ($50M EBITDA at 15x), Manufacturing ($80M at 6x), Real Estate ($30M NOI at 12x). HoldCo Net Debt: $200M.",data:{"Software":"$50M EBITDA x 15x","Manufacturing":"$80M EBITDA x 6x","Real Estate":"$30M NOI x 12x","Net Debt":"$200M"},question:"What is the implied equity value using Sum-of-Parts (SOTP)?",options:["$1,390M — Software $750M + Manufacturing $480M + RE $360M minus Net Debt $200M","$1,090M","$890M — only operating divisions included","$1,590M — total EV before deducting debt"],correct:0,explanation:"Software EV = $750M. Manufacturing EV = $480M. RE EV = $360M. Total EV = $1,590M. Equity Value = $1,590M - $200M = $1,390M. SOTP is used for conglomerates because blended multiples misvalue high-quality divisions. The gap between SOTP and market cap is the 'conglomerate discount.'" },
+  { mode:"valuation",difficulty:"director",scenario:"DCF uses year-end discounting. Year 1 FCF is $100M, WACC is 10%.",data:{"Year 1 FCF":"$100M","WACC":"10%"},question:"What is the difference between year-end and mid-year discounting for Year 1?",options:["Year-end PV $90.9M; Mid-year PV $95.3M — mid-year assumes cash arrives throughout the year, not all on Dec 31","Year-end $90.9M; Mid-year $100M — no discounting in Year 1 under mid-year convention","Both give $90.9M — mid-year only affects terminal value","Year-end $83.0M; Mid-year $90.9M"],correct:0,explanation:"Year-end: PV = $100M / 1.10 = $90.9M. Mid-year: PV = $100M / 1.10^0.5 = $95.3M. Mid-year assumes cash arrives evenly throughout the year (average at 0.5 years) — more realistic than assuming all cash arrives Dec 31. Mid-year always gives higher PV. Most sophisticated DCF models use mid-year convention." },
+  { mode:"valuation",difficulty:"director",scenario:"SpaCo LBO: entry 6.5x EBITDA on $40M, 65% debt / 35% equity. Exit year 5: EBITDA $55M at 7.0x, $80M of original $169M debt repaid.",data:{"Entry EV":"$260M","Entry Debt":"$169M","Entry Equity":"$91M","Exit EV":"$385M","Exit Debt":"$89M"},question:"What is the equity IRR?",options:["~27% — equity grows from $91M to $296M (MoM 3.25x) over 5 years","~35% — leverage always generates 35%+ IRRs","~15% — IRR roughly equals (exit - entry multiple) / years","~27% — identical to unlevered IRR since leverage is fixed"],correct:0,explanation:"Exit equity = $385M - $89M = $296M. MoM = $296M / $91M = 3.25x. IRR: 3.25^(1/5) - 1 = ~27%. EBITDA growth (+37.5%) and multiple expansion (+0.5 turn) contributed; debt paydown amplified equity returns — the equity check was only 35% of deal value but captures all upside above debt claims." },
+];
+
+// Add index to each question for tracking
+Q.forEach((q, i) => q._id = i);
+
+// ─── Config ────────────────────────────────────────────────────────────────────
+const MODES = [
+  { id:"classifier", name:"Clasificar",  tag:"IS · BS · CFS",            desc:"¿En qué estado aparece cada ítem y cómo se registra?",         symbol:"▦" },
+  { id:"calculator", name:"Calcular",    tag:"FCF · EBITDA · ROIC",       desc:"Derivá métricas clave a partir de los números dados.",          symbol:"∑" },
+  { id:"mapper",     name:"Conectar",    tag:"Impacto entre estados",     desc:"Un cambio en un estado, ¿cómo afecta a los otros?",             symbol:"⟶" },
+  { id:"credit",     name:"Crédito",     tag:"Leverage · Coverage · Risk",desc:"Análisis crediticio: ratios, covenants, estructuras de deuda.", symbol:"⬡" },
+  { id:"valuation",  name:"Valoración",  tag:"EV · DCF · Multiples",      desc:"Valuación: EV, DCF, comparables, LBO, WACC.",                  symbol:"◇" },
+];
+const DIFFS = [
+  { id:"analyst",   label:"Analyst"   },
+  { id:"associate", label:"Associate" },
+  { id:"director",  label:"Director"  },
+];
+const GAME_LEN = 10;
+
+// ─── Storage helpers ───────────────────────────────────────────────────────────
+async function storageGet(key, def) {
+  try { const v = localStorage.getItem(key); return v !== null ? JSON.parse(v) : def; }
+  catch { return def; }
+}
+async function storageSet(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+}
+
+// ─── Helpers ───────────────────────────────────────────────────────────────────
+function shuffle(a) {
+  const b=[...a];
+  for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];}
+  return b;
+}
+function pick(mode,diff) {
+  const primary=Q.filter(q=>q.mode===mode&&q.difficulty===diff);
+  if(primary.length>=GAME_LEN) return shuffle(primary).slice(0,GAME_LEN);
+  const fallback=Q.filter(q=>q.mode===mode&&q.difficulty!==diff);
+  return shuffle([...primary,...shuffle(fallback)]).slice(0,GAME_LEN);
+}
+function todayStr() {
+  return new Date().toISOString().slice(0,10);
+}
+
+// ─── Theme ─────────────────────────────────────────────────────────────────────
+const C={bg:"#07070d",surface:"#0d0d18",card:"#111120",border:"#191928",borderHover:"#282840",gold:"#c8a84a",goldLight:"#e2c87a",goldDim:"#6e5c28",goldBg:"#1a140a",text:"#e0dbd0",muted:"#62607a",faint:"#1a1a2e",green:"#4caf7d",greenDim:"#0d2820",red:"#c85050",redDim:"#280d0d",amber:"#e8a020",amberDim:"#2a1a05"};
+const F={display:"'Playfair Display', Georgia, serif",mono:"'IBM Plex Mono','Courier New',monospace"};
+const gradeFor=p=>{if(p>=90)return{title:"Managing Director",color:C.goldLight};if(p>=75)return{title:"Vice President",color:C.gold};if(p>=55)return{title:"Associate",color:C.green};return{title:"Analyst I",color:C.muted};};
+
+// ─── App ───────────────────────────────────────────────────────────────────────
+function App() {
+  const [screen,setScreen]=useState("home");
+  const [mode,setMode]=useState(null);
+  const [diff,setDiff]=useState("analyst");
+  const [questions,setQuestions]=useState([]);
+  const [qi,setQi]=useState(0);
+  const [selected,setSelected]=useState(null);
+  const [revealed,setRevealed]=useState(false);
+  const [fixIt,setFixIt]=useState(false);       // must re-answer after wrong
+  const [fixItDone,setFixItDone]=useState(false); // correctly re-answered
+  const [sessionWrong,setSessionWrong]=useState([]); // wrong IDs this session
+  const [score,setScore]=useState({correct:0,total:0,streak:0,best:0});
+  // persistent
+  const [wrongIds,setWrongIds]=useState([]);
+  const [streak,setStreak]=useState({count:0,lastDate:""});
+  const [globalStats,setGlobalStats]=useState({answered:0,correct:0});
+  const [dataLoaded,setDataLoaded]=useState(false);
+
+  useEffect(()=>{
+    const l=document.createElement("link");
+    l.href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap";
+    l.rel="stylesheet";document.head.appendChild(l);
+    (async()=>{
+      const [wi,st,gs]=await Promise.all([
+        storageGet("wrongIds",[]),
+        storageGet("streak",{count:0,lastDate:""}),
+        storageGet("globalStats",{answered:0,correct:0}),
+      ]);
+      setWrongIds(wi);setStreak(st);setGlobalStats(gs);setDataLoaded(true);
+    })();
+  },[]);
+
+  const q=questions[qi];
+
+  const startGame=useCallback((m,isReview=false)=>{
+    let qs;
+    if(isReview){
+      const pool=Q.filter(q=>wrongIds.includes(q._id));
+      qs=shuffle(pool).slice(0,Math.min(pool.length,GAME_LEN));
+    } else {
+      qs=pick(m,diff);
+    }
+    setMode(m||"review");
+    setQuestions(qs);setQi(0);
+    setScore({correct:0,total:0,streak:0,best:0});
+    setSelected(null);setRevealed(false);
+    setFixIt(false);setFixItDone(false);
+    setSessionWrong([]);
+    setScreen("game");
+  },[diff,wrongIds]);
+
+  const answer=useCallback((i)=>{
+    if(!q) return;
+    // fix-it mode: re-answering
+    if(revealed&&fixIt&&!fixItDone){
+      if(i===q.correct){
+        setFixItDone(true);
+        // remove from wrongIds if they got it right now
+        setWrongIds(prev=>{
+          const next=prev.filter(id=>id!==q._id);
+          storageSet("wrongIds",next);
+          return next;
+        });
+      }
+      return;
+    }
+    if(revealed) return;
+    setSelected(i);setRevealed(true);
+    const ok=i===q.correct;
+    if(!ok){
+      setFixIt(true);
+      setSessionWrong(prev=>[...prev.filter(id=>id!==q._id),q._id]);
+      setWrongIds(prev=>{
+        if(prev.includes(q._id)) return prev;
+        const next=[...prev,q._id];
+        storageSet("wrongIds",next);
+        return next;
+      });
+    } else {
+      setFixIt(false);
+      // if they got it right (first try), remove from wrong pool
+      setWrongIds(prev=>{
+        if(!prev.includes(q._id)) return prev;
+        const next=prev.filter(id=>id!==q._id);
+        storageSet("wrongIds",next);
+        return next;
+      });
+    }
+    const ns=ok?score.streak+1:0;
+    const newScore={correct:score.correct+(ok?1:0),total:score.total+1,streak:ns,best:Math.max(score.best,ns)};
+    setScore(newScore);
+  },[q,revealed,fixIt,fixItDone,score]);
+
+  const next=useCallback(async()=>{
+    if(qi+1>=questions.length){
+      // update global stats and streak
+      const newGs={answered:globalStats.answered+score.total,correct:globalStats.correct+score.correct};
+      setGlobalStats(newGs);
+      storageSet("globalStats",newGs);
+      const today=todayStr();
+      let newStreak=streak;
+      if(streak.lastDate!==today){
+        const yesterday=new Date(); yesterday.setDate(yesterday.getDate()-1);
+        const yStr=yesterday.toISOString().slice(0,10);
+        newStreak={count:streak.lastDate===yStr?streak.count+1:1,lastDate:today};
+        setStreak(newStreak);
+        storageSet("streak",newStreak);
+      }
+      setScreen("summary");
+      return;
+    }
+    setQi(qi+1);setSelected(null);setRevealed(false);
+    setFixIt(false);setFixItDone(false);
+  },[qi,questions.length,score,globalStats,streak]);
+
+  return(
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:F.mono,color:C.text,display:"flex",flexDirection:"column",alignItems:"center"}}>
+      <style>{`*{box-sizing:border-box;margin:0;padding:0}button{font-family:inherit}@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@keyframes pop{0%{transform:scale(0.8);opacity:0}70%{transform:scale(1.1)}100%{transform:scale(1);opacity:1}}::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:${C.bg}}::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px}`}</style>
+      {screen==="home"&&<Home onStart={startGame} diff={diff} onDiff={setDiff} wrongIds={wrongIds} streak={streak} globalStats={globalStats} dataLoaded={dataLoaded}/>}
+      {screen==="game"&&q&&<Game q={q} qi={qi} total={questions.length} score={score} selected={selected} revealed={revealed} fixIt={fixIt} fixItDone={fixItDone} mode={mode} onAnswer={answer} onNext={next} onHome={()=>setScreen("home")}/>}
+      {screen==="summary"&&<Summary score={score} mode={mode} sessionWrong={sessionWrong} wrongIds={wrongIds} onRestart={()=>setScreen("home")} onReview={()=>startGame(null,true)}/>}
+    </div>
+  );
+}
+
+// ─── Home ──────────────────────────────────────────────────────────────────────
+function Home({onStart,diff,onDiff,wrongIds,streak,globalStats,dataLoaded}){
+  const accuracy=globalStats.answered>0?Math.round((globalStats.correct/globalStats.answered)*100):null;
+  return(
+    <div style={{width:"100%",maxWidth:700,padding:"48px 28px"}}>
+      <div style={{borderBottom:`1px solid ${C.border}`,paddingBottom:32,marginBottom:36}}>
+        <div style={{fontSize:10,letterSpacing:5,color:C.goldDim,textTransform:"uppercase",marginBottom:14}}>Financial Training · Banking & Markets</div>
+        <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:16}}>
+          <h1 style={{fontFamily:F.display,fontSize:48,fontWeight:700,color:C.text,letterSpacing:-1.5,lineHeight:1}}>The Analyst</h1>
+          {dataLoaded&&streak.count>0&&(
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,flexShrink:0,paddingTop:4}}>
+              <div style={{fontSize:22}}>🔥</div>
+              <div style={{fontSize:11,fontWeight:600,color:C.gold,letterSpacing:1}}>{streak.count}</div>
+              <div style={{fontSize:8,color:C.muted,letterSpacing:1,textTransform:"uppercase"}}>racha</div>
+            </div>
+          )}
+        </div>
+        {dataLoaded&&accuracy!==null&&(
+          <div style={{display:"flex",gap:20,marginTop:12}}>
+            <div style={{fontSize:11,color:C.muted}}><span style={{color:C.text,fontWeight:500}}>{globalStats.answered}</span> respondidas</div>
+            <div style={{fontSize:11,color:C.muted}}><span style={{color:C.green,fontWeight:500}}>{accuracy}%</span> precisión global</div>
+          </div>
+        )}
+      </div>
+
+      {/* Mis errores */}
+      {dataLoaded&&wrongIds.length>0&&(
+        <div style={{marginBottom:28}}>
+          <div style={{fontSize:9,letterSpacing:4,color:C.muted,textTransform:"uppercase",marginBottom:10}}>Pendiente de repasar</div>
+          <button onClick={()=>onStart(null,true)} style={{background:C.redDim,border:`1px solid ${C.red}55`,borderRadius:3,padding:"16px 20px",width:"100%",textAlign:"left",cursor:"pointer",display:"flex",alignItems:"center",gap:16,transition:"all 0.18s"}}
+            onMouseEnter={e=>e.currentTarget.style.borderColor=C.red}
+            onMouseLeave={e=>e.currentTarget.style.borderColor=`${C.red}55`}>
+            <div style={{fontSize:20,color:C.red,flexShrink:0}}>✗</div>
+            <div style={{flex:1}}>
+              <div style={{display:"flex",alignItems:"baseline",gap:10,marginBottom:3}}>
+                <span style={{fontFamily:F.display,fontSize:17,fontWeight:600,color:C.text}}>Mis errores</span>
+                <span style={{fontSize:10,fontWeight:600,color:C.red,background:`${C.red}22`,padding:"2px 7px",borderRadius:10}}>{wrongIds.length}</span>
+              </div>
+              <div style={{fontSize:11,color:C.muted}}>Repasá solo las preguntas que fallaste. Debés acertar cada una para sacarla.</div>
+            </div>
+            <div style={{color:C.red,fontSize:16,flexShrink:0}}>→</div>
+          </button>
+        </div>
+      )}
+
+      <div style={{marginBottom:28}}>
+        <div style={{fontSize:9,letterSpacing:4,color:C.muted,textTransform:"uppercase",marginBottom:10}}>Nivel</div>
+        <div style={{display:"flex",gap:8}}>
+          {DIFFS.map(d=>{const on=diff===d.id;return <button key={d.id} onClick={()=>onDiff(d.id)} style={{background:on?C.gold:"transparent",color:on?C.bg:C.muted,border:`1px solid ${on?C.gold:C.border}`,padding:"8px 18px",borderRadius:2,fontSize:11,fontWeight:600,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer",transition:"all 0.15s"}}>{d.label}</button>;})}
+        </div>
+      </div>
+
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {MODES.map(m=><ModeCard key={m.id} m={m} onClick={()=>onStart(m.id)}/>)}
+      </div>
+      <div style={{marginTop:48,color:C.faint,fontSize:9,letterSpacing:3,textAlign:"center"}}>THE ANALYST · OFFLINE EDITION</div>
+    </div>
+  );
+}
+
+function ModeCard({m,onClick}){
+  const [hov,setHov]=useState(false);
+  return(
+    <button onClick={onClick} onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} style={{background:hov?C.card:C.surface,border:`1px solid ${hov?C.goldDim:C.border}`,borderRadius:3,padding:"18px 22px",textAlign:"left",cursor:"pointer",transition:"all 0.18s",display:"flex",alignItems:"center",gap:20,width:"100%"}}>
+      <div style={{fontSize:22,color:hov?C.gold:C.muted,width:32,textAlign:"center",transition:"color 0.18s",flexShrink:0}}>{m.symbol}</div>
+      <div style={{flex:1}}>
+        <div style={{display:"flex",alignItems:"baseline",gap:12,marginBottom:4}}>
+          <span style={{fontFamily:F.display,fontSize:18,fontWeight:600,color:C.text}}>{m.name}</span>
+          <span style={{fontSize:9,color:C.goldDim,letterSpacing:2.5,textTransform:"uppercase"}}>{m.tag}</span>
+        </div>
+        <div style={{fontSize:12,color:C.muted,lineHeight:1.5}}>{m.desc}</div>
+      </div>
+      <div style={{color:hov?C.gold:C.faint,fontSize:16,flexShrink:0,transition:"color 0.18s"}}>→</div>
+    </button>
+  );
+}
+
+// ─── Game ──────────────────────────────────────────────────────────────────────
+function Game({q,qi,total,score,selected,revealed,fixIt,fixItDone,mode,onAnswer,onNext,onHome}){
+  const ml=MODES.find(m=>m.id===mode)?.name||"Mis errores";
+  const canAdvance=!revealed||(revealed&&(!fixIt||fixItDone));
+  return(
+    <div style={{width:"100%",maxWidth:700,padding:"32px 28px"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+        <div style={{display:"flex",gap:14,alignItems:"center"}}>
+          <button onClick={onHome} style={{background:"none",border:"none",color:C.muted,cursor:"pointer",fontSize:12,padding:0}}>← Inicio</button>
+          <span style={{color:C.border}}>|</span>
+          <span style={{fontSize:9,letterSpacing:3,color:C.goldDim,textTransform:"uppercase"}}>{ml}</span>
+        </div>
+        <div style={{display:"flex",gap:16,alignItems:"center"}}>
+          {score.streak>=2&&<div style={{fontSize:9,letterSpacing:1.5,color:C.gold,padding:"3px 8px",border:`1px solid ${C.goldDim}`,borderRadius:2}}>▲ {score.streak}×</div>}
+          <div style={{fontSize:12,color:C.muted}}><span style={{color:C.green}}>{score.correct}</span><span style={{color:C.border}}> / </span>{score.total}</div>
+          <div style={{fontSize:11,color:C.muted}}>{qi+1}<span style={{color:C.faint}}>/{total}</span></div>
+        </div>
+      </div>
+      <div style={{height:2,background:C.faint,borderRadius:1,marginBottom:36,overflow:"hidden"}}>
+        <div style={{height:"100%",width:`${(qi/total)*100}%`,background:C.gold,transition:"width 0.4s ease"}}/>
+      </div>
+
+      <div style={{animation:"fadeUp 0.25s ease"}}>
+        {q.scenario&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderLeft:`3px solid ${C.goldDim}`,borderRadius:2,padding:"13px 17px",marginBottom:16,fontSize:12,color:C.muted,lineHeight:1.7}}>{q.scenario}</div>}
+        {q.data&&Object.keys(q.data).length>0&&(
+          <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:2,overflow:"hidden",marginBottom:16}}>
+            <div style={{padding:"7px 15px",borderBottom:`1px solid ${C.border}`,fontSize:8.5,letterSpacing:3.5,color:C.muted,textTransform:"uppercase"}}>Datos</div>
+            {Object.entries(q.data).map(([k,v],i,arr)=>(
+              <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"9px 15px",borderBottom:i<arr.length-1?`1px solid ${C.faint}`:"none",fontSize:12}}>
+                <span style={{color:C.muted}}>{k}</span>
+                <span style={{color:C.text,fontWeight:500}}>{v}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{padding:"18px 0 20px"}}>
+          <div style={{fontFamily:F.display,fontSize:20,fontWeight:600,color:C.text,lineHeight:1.45}}>{q.question}</div>
+        </div>
+
+        <div style={{display:"flex",flexDirection:"column",gap:9,marginBottom:28}}>
+          {q.options.map((opt,i)=>{
+            let state="idle";
+            if(revealed){
+              if(i===q.correct) state="correct";
+              else if(i===selected) state="wrong";
+              else state="neutral";
+            }
+            // in fix-it mode: wrong option is disabled, others are clickable
+            const isFixItDisabled=fixIt&&!fixItDone&&i===selected&&i!==q.correct;
+            return <Opt key={i} label={String.fromCharCode(65+i)} text={opt} state={state} onClick={()=>onAnswer(i)} disabled={(!revealed?false:(!fixIt||fixItDone)||isFixItDisabled)} strikethrough={isFixItDisabled}/>;
+          })}
+        </div>
+
+        {revealed&&(
+          <div style={{borderTop:`1px solid ${C.border}`,paddingTop:24,animation:"fadeUp 0.2s ease"}}>
+            {/* Result header */}
+            {!fixIt&&(
+              <div style={{fontSize:11,fontWeight:600,letterSpacing:2.5,textTransform:"uppercase",color:C.green,marginBottom:14}}>✓  Correcto</div>
+            )}
+            {fixIt&&!fixItDone&&(
+              <div style={{background:C.redDim,border:`1px solid ${C.red}44`,borderRadius:2,padding:"10px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10}}>
+                <div style={{color:C.red,fontSize:14}}>✗</div>
+                <div style={{fontSize:12,color:`${C.red}cc`}}>Incorrecto. <span style={{fontWeight:600}}>Seleccioná la respuesta correcta para continuar.</span></div>
+              </div>
+            )}
+            {fixIt&&fixItDone&&(
+              <div style={{background:C.greenDim,border:`1px solid ${C.green}44`,borderRadius:2,padding:"10px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,animation:"pop 0.3s ease"}}>
+                <div style={{color:C.green,fontSize:14}}>✓</div>
+                <div style={{fontSize:12,color:C.green,fontWeight:600}}>¡Aprendido! Ya lo tenés.</div>
+              </div>
+            )}
+
+            {/* Explanation */}
+            <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:2,padding:"15px 17px",fontSize:12,color:C.muted,lineHeight:1.85,marginBottom:20}}>{q.explanation}</div>
+
+            {/* Next button — only when can advance */}
+            {canAdvance&&(
+              <button onClick={onNext} style={{background:C.gold,color:C.bg,border:"none",borderRadius:2,padding:"11px 26px",fontSize:11,fontWeight:600,letterSpacing:2.5,textTransform:"uppercase",cursor:"pointer",animation:fixItDone?"pop 0.3s ease":"none"}}
+                onMouseEnter={e=>e.target.style.background=C.goldLight}
+                onMouseLeave={e=>e.target.style.background=C.gold}>
+                Siguiente →
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Opt({label,text,state,onClick,disabled,strikethrough}){
+  const [hov,setHov]=useState(false);
+  const s={idle:{bg:hov?C.card:C.surface,bd:hov?C.borderHover:C.border,lb:hov?C.faint:"transparent",lc:hov?C.gold:C.muted,tc:C.text},correct:{bg:C.greenDim,bd:C.green,lb:C.green,lc:C.bg,tc:C.green},wrong:{bg:C.redDim,bd:C.red,lb:C.red,lc:"#fff",tc:C.red},neutral:{bg:C.surface,bd:C.faint,lb:"transparent",lc:C.faint,tc:C.muted}}[state];
+  return(
+    <button onClick={onClick} onMouseEnter={()=>!disabled&&setHov(true)} onMouseLeave={()=>setHov(false)} disabled={disabled} style={{background:s.bg,border:`1px solid ${s.bd}`,borderRadius:2,padding:"13px 15px",display:"flex",alignItems:"flex-start",gap:13,textAlign:"left",cursor:disabled?"default":"pointer",transition:"all 0.14s",width:"100%",opacity:strikethrough?0.4:1}}>
+      <span style={{width:22,height:22,display:"flex",alignItems:"center",justifyContent:"center",background:s.lb,border:`1px solid ${s.bd}`,borderRadius:2,fontSize:9.5,fontWeight:600,color:s.lc,flexShrink:0,transition:"all 0.14s",marginTop:1}}>{strikethrough?"✗":label}</span>
+      <span style={{fontSize:12.5,color:s.tc,lineHeight:1.55,transition:"color 0.14s",textDecoration:strikethrough?"line-through":"none"}}>{text}</span>
+    </button>
+  );
+}
+
+// ─── Summary ───────────────────────────────────────────────────────────────────
+function Summary({score,mode,sessionWrong,wrongIds,onRestart,onReview}){
+  const pct=score.total>0?Math.round((score.correct/score.total)*100):0;
+  const {title,color}=gradeFor(pct);
+  const ml=MODES.find(m=>m.id===mode)?.name||"Mis errores";
+  const wrongThisSession=sessionWrong.length;
+  return(
+    <div style={{width:"100%",maxWidth:480,padding:"52px 28px",display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",minHeight:"100vh",justifyContent:"center"}}>
+      <div style={{fontSize:9,letterSpacing:4,color:C.muted,textTransform:"uppercase",marginBottom:10}}>Resultado · {ml}</div>
+      <div style={{fontFamily:F.display,fontSize:80,fontWeight:700,color:pct>=55?C.gold:C.red,lineHeight:1,marginBottom:6}}>{pct}%</div>
+      <div style={{fontSize:12,color:C.muted,marginBottom:32}}>{score.correct} de {score.total} correctas</div>
+
+      <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:3,padding:"22px 28px",width:"100%",marginBottom:24}}>
+        <div style={{fontSize:9,letterSpacing:3,color:C.muted,textTransform:"uppercase",marginBottom:12}}>Nivel alcanzado</div>
+        <div style={{fontFamily:F.display,fontSize:22,color,marginBottom:16}}>{title}</div>
+        {[{label:"Respuestas correctas",val:score.correct,max:score.total,color:C.green},{label:"Racha máxima",val:score.best,max:score.total,color:C.gold}].map(b=>(
+          <div key={b.label} style={{marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:C.muted,marginBottom:4}}><span>{b.label}</span><span style={{color:C.text}}>{b.val}/{b.max}</span></div>
+            <div style={{height:3,background:C.faint,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",width:`${b.max>0?(b.val/b.max)*100:0}%`,background:b.color,transition:"width 0.6s ease"}}/></div>
+          </div>
+        ))}
+      </div>
+
+      {/* Review wrong answers CTA */}
+      {wrongThisSession>0&&(
+        <button onClick={onReview} style={{background:C.redDim,color:C.red,border:`1px solid ${C.red}55`,borderRadius:2,padding:"12px 24px",fontSize:11,fontWeight:600,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer",width:"100%",marginBottom:12,transition:"all 0.15s"}}
+          onMouseEnter={e=>e.currentTarget.style.borderColor=C.red}
+          onMouseLeave={e=>e.currentTarget.style.borderColor=`${C.red}55`}>
+          Repasar {wrongIds.length} {wrongIds.length===1?"error":"errores"} →
+        </button>
+      )}
+
+      <button onClick={onRestart} style={{background:"transparent",color:C.gold,border:`1px solid ${C.gold}`,borderRadius:2,padding:"11px 28px",fontSize:11,fontWeight:600,letterSpacing:2.5,textTransform:"uppercase",cursor:"pointer",width:"100%"}}
+        onMouseEnter={e=>e.target.style.background=C.goldBg}
+        onMouseLeave={e=>e.target.style.background="transparent"}>
+        Volver al inicio
+      </button>
+    </div>
+  );
+}
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>
